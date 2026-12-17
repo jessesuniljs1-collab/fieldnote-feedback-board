@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Search, SlidersHorizontal, Trash2, Undo2, Send, MessageSquareText } from 'lucide-react'
+import { Search, SlidersHorizontal, Trash2, Undo2, Send, MessageSquareText, ArrowUpDown, Copy, Check } from 'lucide-react'
 import './App.css'
 
 type Category = 'UI' | 'Performance' | 'Feature Request' | 'Bug'
@@ -33,8 +33,20 @@ export default function App() {
   const [search, setSearch] = useState('')
   const [error, setError] = useState('')
   const [deleted, setDeleted] = useState<Feedback | null>(null)
+  const [sort, setSort] = useState<'newest' | 'oldest'>('newest')
+  const [copiedId, setCopiedId] = useState<string | null>(null)
 
   useEffect(() => { localStorage.setItem(STORAGE_KEY, JSON.stringify(feedback)) }, [feedback])
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        document.getElementById('search')?.focus()
+      }
+    }
+    window.addEventListener('keydown', focusSearch)
+    return () => window.removeEventListener('keydown', focusSearch)
+  }, [])
   useEffect(() => {
     if (!deleted) return
     const timer = window.setTimeout(() => setDeleted(null), 7000)
@@ -46,8 +58,19 @@ export default function App() {
     return [...feedback]
       .filter((item) => activeCategory === 'All' || item.category === activeCategory)
       .filter((item) => !query || item.text.toLowerCase().includes(query) || item.category.toLowerCase().includes(query))
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-  }, [feedback, activeCategory, search])
+      .sort((a, b) => sort === 'newest'
+        ? new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        : new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+  }, [feedback, activeCategory, search, sort])
+
+  const categoryCount = (option: Category | 'All') =>
+    option === 'All' ? feedback.length : feedback.filter((item) => item.category === option).length
+
+  const copyFeedback = async (item: Feedback) => {
+    await navigator.clipboard.writeText(item.text)
+    setCopiedId(item.id)
+    window.setTimeout(() => setCopiedId((id) => id === item.id ? null : id), 1600)
+  }
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
@@ -72,7 +95,10 @@ export default function App() {
       <main>
         <section className="page-heading">
           <div><p className="context">Workshop board</p><h1>Product feedback</h1></div>
-          <p className="count" aria-live="polite"><strong>{feedback.length}</strong> {feedback.length === 1 ? 'note' : 'notes'}</p>
+          <div className="heading-summary" aria-live="polite">
+            <div><strong>{feedback.length}</strong><span>Total notes</span></div>
+            <div><strong>{CATEGORIES.slice(1).filter((category) => categoryCount(category)).length}</strong><span>Active categories</span></div>
+          </div>
         </section>
         <div className="workspace">
           <aside className="composer-panel">
@@ -98,13 +124,22 @@ export default function App() {
               <h2 id="board-title">All feedback</h2>
               <div className="search-wrap"><Search size={17} aria-hidden="true" /><label className="sr-only" htmlFor="search">Search feedback</label><input id="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search feedback" />{search && <button type="button" onClick={() => setSearch('')} aria-label="Clear search">×</button>}</div>
             </div>
-            <div className="filters" aria-label="Filter feedback by category"><SlidersHorizontal size={16} aria-hidden="true" />{CATEGORIES.map((option) => <button type="button" key={option} className={activeCategory === option ? 'active' : ''} aria-pressed={activeCategory === option} onClick={() => setActiveCategory(option)}>{option}</button>)}</div>
-            <div className="results-line"><span>{visible.length} {visible.length === 1 ? 'result' : 'results'}</span>{(search || activeCategory !== 'All') && <button type="button" onClick={clearControls}>Clear search and filters</button>}</div>
+            <div className="filters" aria-label="Filter feedback by category"><SlidersHorizontal size={16} aria-hidden="true" />{CATEGORIES.map((option) => <button type="button" key={option} className={activeCategory === option ? 'active' : ''} aria-pressed={activeCategory === option} onClick={() => setActiveCategory(option)}>{option}<span>{categoryCount(option)}</span></button>)}</div>
+            <div className="results-line">
+              <span>{visible.length} {visible.length === 1 ? 'result' : 'results'}</span>
+              <div className="result-actions">
+                {(search || activeCategory !== 'All') && <button type="button" onClick={clearControls}>Clear filters</button>}
+                <label className="sort-control"><ArrowUpDown size={14} aria-hidden="true" /><span className="sr-only">Sort feedback</span><select value={sort} onChange={(event) => setSort(event.target.value as 'newest' | 'oldest')}><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+              </div>
+            </div>
             <div className="feedback-list" aria-live="polite">
               {visible.length ? visible.map((item) => (
                 <article className="feedback-card" key={item.id}>
                   <div className="card-main"><p>{item.text}</p><div className="card-meta"><span className={`category category-${item.category.toLowerCase().replace(' ', '-')}`}>{item.category}</span><time dateTime={item.createdAt}>{formatDate(item.createdAt)}</time></div></div>
-                  <button className="delete-button" type="button" onClick={() => remove(item)} aria-label={`Delete feedback: ${item.text}`}><Trash2 size={17} aria-hidden="true" /></button>
+                  <div className="card-actions">
+                    <button className="icon-button" type="button" onClick={() => copyFeedback(item)} aria-label={`Copy feedback: ${item.text}`}>{copiedId === item.id ? <Check size={16} /> : <Copy size={16} />}</button>
+                    <button className="delete-button" type="button" onClick={() => remove(item)} aria-label={`Delete feedback: ${item.text}`}><Trash2 size={17} aria-hidden="true" /></button>
+                  </div>
                 </article>
               )) : (
                 <div className="empty-state"><MessageSquareText size={24} aria-hidden="true" /><h3>{feedback.length ? 'No matching feedback' : 'No feedback yet'}</h3><p>{feedback.length ? 'Try another keyword or clear your category filter.' : 'Add the first note using the feedback form.'}</p>{feedback.length > 0 && <button type="button" onClick={clearControls}>Clear search and filters</button>}</div>
